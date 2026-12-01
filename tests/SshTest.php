@@ -190,3 +190,10 @@ it('can login with a password failed', function () {
 
     assertMatchesSnapshot($command);
 });
+
+it('escapes quotes in the password', function () {
+    $ssh = new Ssh('user', 'example.com', 22, "it's-secret");
+    $command = $ssh->getExecuteCommand('whoami');
+
+    expect($command)->toStartWith("sshpass -p 'it'\\''s-secret' ssh ");
+});
