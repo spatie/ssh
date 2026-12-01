@@ -177,7 +177,7 @@ class Ssh
     protected function getPasswordCommand(): string
     {
         if ($this->password !== null) {
-            return 'sshpass -p \'' . $this->password . '\' ';
+            return 'sshpass -p ' . escapeshellarg($this->password) . ' ';
         }
 
         return '';
