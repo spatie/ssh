@@ -191,9 +191,38 @@ it('can login with a password failed', function () {
     assertMatchesSnapshot($command);
 });
 
-it('escapes quotes in the password', function () {
-    $ssh = new Ssh('user', 'example.com', 22, "it's-secret");
-    $command = $ssh->getExecuteCommand('whoami');
+it('passes the password unchanged to sshpass', function (string $password) {
+    $locale = setlocale(LC_CTYPE, 0);
+    setlocale(LC_CTYPE, 'C');
 
-    expect($command)->toStartWith("sshpass -p 'it'\\''s-secret' ssh ");
-});
+    try {
+        $ssh = new Ssh('user', 'example.com', 22, $password);
+        $commands = [
+            $ssh->getExecuteCommand('whoami'),
+            $ssh->getExecuteCommand('whoami'),
+            $ssh->usePassword($password)->getUploadCommand('source', 'destination'),
+            $ssh->getDownloadCommand('source', 'destination'),
+            $ssh->onWindows()->getExecuteCommand('whoami'),
+        ];
+
+        foreach ($commands as $command) {
+            $process = Process::fromShellCommandline('sshpass() { printf "%s" "$2"; }'.PHP_EOL.$command);
+            $process->run();
+
+            expect($process->isSuccessful())->toBeTrue();
+            expect($process->getErrorOutput())->toBe('');
+            expect($process->getOutput())->toBe($password);
+        }
+    } finally {
+        setlocale(LC_CTYPE, $locale);
+    }
+})->with([
+    'plain' => 'password',
+    'empty' => '',
+    'spaces and tabs' => " leading\tand trailing ",
+    'quotes and backslashes' => "it's a \\\"secret\\\"\\",
+    'shell expansion' => '$HOME $(printf injected) `printf injected` ; & | < > * ? !',
+    'quote injection' => "'; printf injected; #",
+    'option-like' => '-n',
+    'non-ASCII' => 'pässwörd-秘密',
+]);
