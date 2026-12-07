@@ -2,6 +2,19 @@
 
 All notable changes to `ssh` will be documented in this file
 
+## 1.13.3 - 2026-12-07
+
+### Fixed
+
+- Escape single quotes in passwords passed to sshpass for SSH and SCP commands. Shell-sensitive characters are passed literally, without changing existing passwords or stripping non-ASCII characters under the C locale. Thanks to @mokshupadhyay in https://github.com/spatie/ssh/pull/127.
+
+### Maintenance
+
+- Update the development test stack and PHP 8.4–8.6 test matrix in https://github.com/spatie/ssh/pull/126. Production PHP and Symfony requirements are unchanged.
+- Update README advertising image URLs.
+
+**Full changelog**: https://github.com/spatie/ssh/compare/1.13.2...1.13.3
+
 ## 1.13.2 - 2026-07-24
 
 ### What's Changed
