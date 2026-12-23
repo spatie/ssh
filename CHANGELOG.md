@@ -2,6 +2,16 @@
 
 All notable changes to `ssh` will be documented in this file
 
+## 1.13.5 - 2026-12-23
+
+### Fixed
+
+- Fix SCP uploads and downloads to IPv6 addresses with a zone ID, such as `fe80::1%eth0`, by adding the required brackets. Thanks to @marco8154 in https://github.com/spatie/ssh/pull/128.
+
+Host quoting from 1.13.4 stays inside the IPv6 brackets. Commands for ordinary hostnames, IPv4 addresses and IPv6 addresses without a zone ID are unchanged.
+
+**Full changelog**: https://github.com/spatie/ssh/compare/1.13.4...1.13.5
+
 ## 1.13.4 - 2026-12-23
 
 ### Fixed
