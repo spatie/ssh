@@ -177,7 +177,7 @@ class Ssh
     protected function getPasswordCommand(): string
     {
         if ($this->password !== null) {
-            return "sshpass -p '" . str_replace("'", "'\\''", $this->password) . "' ";
+            return "sshpass -p {$this->quoteForLocalShell($this->password)} ";
         }
 
         return '';
@@ -214,11 +214,22 @@ class Ssh
         $extraOptions = implode(' ', $this->getExtraOptions());
         $target = $this->getTargetForSsh();
         $bash = $this->addBash ? "'bash -se'" : '';
-        $delimiter = 'EOF-SPATIE-SSH';
+        $delimiter = $this->getHeredocDelimiter($commandString);
 
         return "{$passwordCommand}ssh {$extraOptions} {$target} {$bash} << \\{$delimiter}".PHP_EOL
             .$commandString.PHP_EOL
             .$delimiter;
+    }
+
+    protected function getHeredocDelimiter(string $commandString): string
+    {
+        $delimiter = 'EOF-SPATIE-SSH';
+
+        while (strpos($commandString, $delimiter) !== false) {
+            $delimiter = 'EOF-SPATIE-SSH-' . bin2hex(random_bytes(8));
+        }
+
+        return $delimiter;
     }
 
     /**
@@ -240,7 +251,20 @@ class Ssh
         $extraOptions = implode(' ', $this->getExtraOptions());
         $target = $this->getTargetForSsh();
 
-        return "{$passwordCommand}ssh {$extraOptions} {$target} \"{$commandString}\"";
+        return "{$passwordCommand}ssh {$extraOptions} {$target} {$this->quoteWindowsCommand($commandString)}";
+    }
+
+    /**
+     * Inside double quotes, a POSIX shell only changes a command containing `$`, a backtick, a
+     * double quote, or a backslash followed by another backslash, a newline or the closing quote.
+     */
+    protected function quoteWindowsCommand(string $commandString): string
+    {
+        if (preg_match('/[$`"]|\\\\(?:[\\\\\n]|\z)/', $commandString)) {
+            return $this->quoteForLocalShell($commandString);
+        }
+
+        return "\"{$commandString}\"";
     }
 
     protected function isLocalHost(): bool
@@ -325,7 +349,7 @@ class Ssh
 
     protected function run(string $command, string $method = 'run'): Process
     {
-        $process = Process::fromShellCommandline($command);
+        $process = $this->createProcess($command);
 
         $process->setTimeout($this->timeout);
 
@@ -336,23 +360,66 @@ class Ssh
         return $process;
     }
 
-    protected function getTargetForScp(): string
+    /**
+     * Symfony replaces `"${:NAME}"` placeholders anywhere in a shell command line, but leaves the
+     * arguments of an array command alone.
+     */
+    protected function createProcess(string $command): Process
     {
-        $host = filter_var($this->host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? '[' . $this->host . ']' : $this->host;
-
-        if ($this->user === null) {
-            return $host;
+        if (DIRECTORY_SEPARATOR === '\\' || strpos($command, '"${:') === false) {
+            return Process::fromShellCommandline($command);
         }
 
-        return "{$this->user}@{$host}";
+        return new Process(['/bin/sh', '-c', $command]);
+    }
+
+    protected function getTargetForScp(): string
+    {
+        $host = $this->quoteTargetPart($this->host);
+
+        if (filter_var($this->host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            $host = "[{$host}]";
+        }
+
+        return $this->addUserToHost($host);
     }
 
     protected function getTargetForSsh(): string
     {
+        return $this->addUserToHost($this->quoteTargetPart($this->host));
+    }
+
+    protected function addUserToHost(string $host): string
+    {
         if ($this->user === null) {
-            return $this->host;
+            return $host;
         }
 
-        return "{$this->user}@{$this->host}";
+        return "{$this->quoteTargetPart($this->user)}@{$host}";
+    }
+
+    protected function quoteTargetPart(string $value): string
+    {
+        if (strpos($value, '-') === 0) {
+            throw new Exception('The user and host may not start with a dash.');
+        }
+
+        if (preg_match('#^[A-Za-z0-9_.:/@%+=,-]+$#D', $value)) {
+            return $value;
+        }
+
+        return $this->quoteForLocalShell($value);
+    }
+
+    /**
+     * When PHP runs on Windows, the local shell is cmd.exe, which only knows double quotes.
+     */
+    protected function quoteForLocalShell(string $value): string
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            return "\"{$value}\"";
+        }
+
+        return "'" . str_replace("'", "'\\''", $value) . "'";
     }
 }
