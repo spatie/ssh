@@ -338,7 +338,10 @@ class Ssh
 
     protected function getTargetForScp(): string
     {
-        $host = filter_var($this->host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? '[' . $this->host . ']' : $this->host;
+        // PHP does not accept a zone id (`fe80::1%eth0`) as part of an IPv6 address.
+        $address = explode('%', $this->host, 2)[0];
+
+        $host = filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? '[' . $this->host . ']' : $this->host;
 
         if ($this->user === null) {
             return $host;
