@@ -254,10 +254,6 @@ class Ssh
         return "{$passwordCommand}ssh {$extraOptions} {$target} {$this->quoteWindowsCommand($commandString)}";
     }
 
-    /**
-     * Inside double quotes, a POSIX shell only changes a command containing `$`, a backtick, a
-     * double quote, or a backslash followed by another backslash, a newline or the closing quote.
-     */
     protected function quoteWindowsCommand(string $commandString): string
     {
         if (preg_match('/[$`"]|\\\\(?:[\\\\\n]|\z)/', $commandString)) {
@@ -411,9 +407,6 @@ class Ssh
         return $this->quoteForLocalShell($value);
     }
 
-    /**
-     * When PHP runs on Windows, the local shell is cmd.exe, which only knows double quotes.
-     */
     protected function quoteForLocalShell(string $value): string
     {
         if (DIRECTORY_SEPARATOR === '\\') {
