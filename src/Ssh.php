@@ -373,7 +373,10 @@ class Ssh
     {
         $host = $this->quoteTargetPart($this->host);
 
-        if (filter_var($this->host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+        // PHP does not accept a zone id (`fe80::1%eth0`) as part of an IPv6 address.
+        $address = explode('%', $this->host, 2)[0];
+
+        if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
             $host = "[{$host}]";
         }
 

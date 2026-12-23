@@ -140,6 +140,20 @@ it('can handle ipv6 addresses on upload', function () {
     assertMatchesSnapshot($command);
 });
 
+it('can handle ipv6 addresses with a zone id', function (?string $user, string $host, string $target) {
+    $ssh = new Ssh($user, $host);
+
+    expect($ssh->getUploadCommand('.env', 'current/.env'))->toBe("scp -r .env {$target}:current/.env");
+    expect($ssh->getDownloadCommand('current/.env', '.env'))->toBe("scp -r {$target}:current/.env .env");
+})->with([
+    'interface name' => ['user', 'fe80::1%eth0', 'user@[fe80::1%eth0]'],
+    'numeric zone' => ['user', 'fe80::1%3', 'user@[fe80::1%3]'],
+    'quoted user and zone' => ['some user', 'fe80::1%a b', "'some user'@['fe80::1%a b']"],
+    'apostrophe in zone' => ['user', "fe80::1%a'b", "user@['fe80::1%a'\\''b']"],
+    'without user' => [null, 'fe80::1%eth0', '[fe80::1%eth0]'],
+    'quoted zone without user' => [null, 'fe80::1%a b', "['fe80::1%a b']"],
+]);
+
 it('can remove bash command', function () {
     $command = $this->ssh->removeBash()->getExecuteCommand('whoami');
 
