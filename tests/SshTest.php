@@ -140,12 +140,19 @@ it('can handle ipv6 addresses on upload', function () {
     assertMatchesSnapshot($command);
 });
 
-it('can handle ipv6 addresses with a zone id', function () {
-    $ssh = new Ssh('user', 'fe80::1%eth0');
+it('can handle ipv6 addresses with a zone id', function (?string $user, string $host, string $target) {
+    $ssh = new Ssh($user, $host);
 
-    expect($ssh->getUploadCommand('.env', 'current/.env'))->toBe('scp -r .env user@[fe80::1%eth0]:current/.env');
-    expect($ssh->getDownloadCommand('current/.env', '.env'))->toBe('scp -r user@[fe80::1%eth0]:current/.env .env');
-});
+    expect($ssh->getUploadCommand('.env', 'current/.env'))->toBe("scp -r .env {$target}:current/.env");
+    expect($ssh->getDownloadCommand('current/.env', '.env'))->toBe("scp -r {$target}:current/.env .env");
+})->with([
+    'interface name' => ['user', 'fe80::1%eth0', 'user@[fe80::1%eth0]'],
+    'numeric zone' => ['user', 'fe80::1%3', 'user@[fe80::1%3]'],
+    'quoted user and zone' => ['some user', 'fe80::1%a b', "'some user'@['fe80::1%a b']"],
+    'apostrophe in zone' => ['user', "fe80::1%a'b", "user@['fe80::1%a'\\''b']"],
+    'without user' => [null, 'fe80::1%eth0', '[fe80::1%eth0]'],
+    'quoted zone without user' => [null, 'fe80::1%a b', "['fe80::1%a b']"],
+]);
 
 it('can remove bash command', function () {
     $command = $this->ssh->removeBash()->getExecuteCommand('whoami');
@@ -232,4 +239,93 @@ it('passes the password unchanged to sshpass', function (string $password) {
     'quote injection' => "'; printf injected; #",
     'option-like' => '-n',
     'non-ASCII' => 'pässwörd-秘密',
+]);
+
+it('passes a command containing the heredoc delimiter unchanged', function () {
+    $commands = ['echo first', 'EOF-SPATIE-SSH', 'echo last'];
+
+    $process = Process::fromShellCommandline('ssh() { cat; }'.PHP_EOL.$this->ssh->getExecuteCommand($commands));
+    $process->run();
+
+    expect($process->getErrorOutput())->toBe('');
+    expect($process->getOutput())->toBe(implode(PHP_EOL, $commands).PHP_EOL);
+});
+
+it('passes a windows command unchanged to ssh', function (string $command) {
+    $process = Process::fromShellCommandline('ssh() { printf "%s|" "$@"; }'.PHP_EOL.$this->ssh->onWindows()->getExecuteCommand($command));
+    $process->run();
+
+    expect($process->getErrorOutput())->toBe('');
+    expect($process->getOutput())->toBe("user@example.com|{$command}|");
+})->with([
+    'double quotes' => 'dir "C:\Program Files"',
+    'single quotes' => "echo it's",
+    'single backslashes' => 'dir C:\Windows\System32',
+    'double backslash' => 'dir \\\\server\share',
+    'trailing backslash' => 'dir C:\\',
+    'backslash before a newline' => "dir C:\\\ncd",
+    'dollar signs and backticks' => 'echo $HOME `hostname`',
+]);
+
+it('passes an unusual user and host unchanged', function (string $user, string $host) {
+    $commands = [
+        (new Ssh($user, $host))->getExecuteCommand('whoami'),
+        (new Ssh($user, $host))->onWindows()->getExecuteCommand('whoami'),
+        (new Ssh($user, $host))->getDownloadCommand('source', 'destination'),
+        (new Ssh($user, $host))->getUploadCommand('source', 'destination'),
+    ];
+
+    $expectedOutputs = [
+        "{$user}@{$host}|bash -se|",
+        "{$user}@{$host}|whoami|",
+        "-r|{$user}@{$host}:source|destination|",
+        "-r|source|{$user}@{$host}:destination|",
+    ];
+
+    foreach ($commands as $index => $command) {
+        $process = Process::fromShellCommandline('ssh() { printf "%s|" "$@"; }; scp() { ssh "$@"; }'.PHP_EOL.$command);
+        $process->run();
+
+        expect($process->getErrorOutput())->toBe('');
+        expect($process->getOutput())->toBe($expectedOutputs[$index]);
+    }
+})->with([
+    'windows domain user' => ['DOMAIN\user', 'example.com'],
+    'spaces' => ['some user', 'example host'],
+    'quotes' => ["o'brien", 'exa"mple'],
+    'special characters' => ['$user', 'example(1).com'],
+    'trailing newline' => ['user', "example.com\n"],
+]);
+
+it('does not quote a regular user and host', function (string $user, string $host) {
+    expect((new Ssh($user, $host))->getExecuteCommand('whoami'))->toStartWith("ssh  {$user}@{$host} 'bash -se' <<");
+})->with([
+    'punctuation' => ['first.last_name-1+tag', 'my-host_1.example.com'],
+    'email address' => ['user@domain.com', 'example.com'],
+    'ipv6 zone id' => ['user', 'fe80::1%eth0'],
+]);
+
+it('rejects a user or host starting with a dash', function (?string $user, string $host) {
+    $ssh = new Ssh($user, $host);
+
+    expect(fn () => $ssh->getExecuteCommand('whoami'))->toThrow(Exception::class, 'may not start with a dash');
+    expect(fn () => $ssh->getUploadCommand('source', 'destination'))->toThrow(Exception::class, 'may not start with a dash');
+    expect(fn () => $ssh->getDownloadCommand('source', 'destination'))->toThrow(Exception::class, 'may not start with a dash');
+    expect(fn () => $ssh->onWindows()->getExecuteCommand('whoami'))->toThrow(Exception::class, 'may not start with a dash');
+})->with([
+    'host without user' => [null, '-v'],
+    'host with user' => ['user', '-v'],
+    'user' => ['-v', 'example.com'],
+]);
+
+it('does not replace symfony placeholders in a command', function (array $environment) {
+    $process = (new Ssh('user', '127.0.0.1'))
+        ->configureProcess(fn (Process $process) => $process->setEnv($environment))
+        ->execute("printf '%s' '\"\${:NAME}\"'");
+
+    expect($process->getErrorOutput())->toBe('');
+    expect($process->getOutput())->toBe('"${:NAME}"');
+})->with([
+    'missing variable' => [[]],
+    'existing variable' => [['NAME' => 'value']],
 ]);

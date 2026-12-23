@@ -2,6 +2,22 @@
 
 All notable changes to `ssh` will be documented in this file
 
+## 1.13.4 - 2026-12-23
+
+### Fixed
+
+- Pass commands, users and hosts containing special characters to `ssh` and `scp` unchanged, in https://github.com/spatie/ssh/pull/129. Thanks to @marco8154 for reporting.
+
+The generated command stays the same for regular input.
+
+### Good to know when upgrading
+
+- Remove extra escaping you added to Windows commands to work around the old quoting. Local variables in Windows commands are no longer filled in.
+- A user or host starting with a dash now throws an exception. Pass extra `ssh` options with `addExtraOption()` instead of through the user or host.
+- Symfony placeholders in a command are no longer filled in, including for commands run on localhost.
+
+**Full changelog**: https://github.com/spatie/ssh/compare/1.13.3...1.13.4
+
 ## 1.13.3 - 2026-12-07
 
 ### Fixed
